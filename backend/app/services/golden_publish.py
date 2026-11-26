@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.services import publish_evidence as evidence_domain
 from app.services.base import BaseModuleService
 from app.store import store
 
@@ -131,3 +132,60 @@ class GoldenPublishService(BaseModuleService):
             "abnormal": False,
         })
         return f"edge-pub-{edge_id}"
+
+    # ---- 发布证据视图与血缘排查 ----
+
+    def publish_evidence_view(self, entry_id: int) -> dict[str, Any]:
+        """发布证据视图：按来源返回本批次的证据关系与排查单概要。"""
+        return evidence_domain.build_evidence_view(entry_id)
+
+    def register_evidence(
+        self,
+        entry_id: int,
+        *,
+        source_system: str,
+        source_batch: str,
+        merge_task_id: int,
+        golden_id: str = "",
+        register_kind: str = "补登",
+        operator: str = "",
+    ) -> dict[str, Any]:
+        """登记来源关系（补登需复核确认后才发排查资格）。"""
+        return evidence_domain.register_relation(
+            entry_id,
+            source_system=source_system,
+            source_batch=source_batch,
+            merge_task_id=merge_task_id,
+            golden_id=golden_id,
+            register_kind=register_kind,
+            operator=operator,
+        )
+
+    def review_evidence(self, entry_id: int, evidence_id: int, decision: str, reviewer: str) -> dict[str, Any]:
+        """复核确认/驳回补证。"""
+        return evidence_domain.review_relation(entry_id, evidence_id, decision, reviewer)
+
+    def withdraw_evidence(self, entry_id: int, evidence_id: int, reason: str, operator: str = "") -> dict[str, Any]:
+        """撤回证据关系并写明原因，不再用于新排查。"""
+        return evidence_domain.withdraw_relation(entry_id, evidence_id, reason, operator)
+
+    def claim_investigation(self, entry_id: int, source_system: str | None, operator: str) -> dict[str, Any]:
+        """调查员按来源领用证据，生成带范围的排查单。"""
+        return evidence_domain.create_investigation(
+            entry_id, operator=operator, source_system=source_system or None)
+
+    def publish_lineage_view(self, entry_id: int) -> dict[str, Any]:
+        """发布血缘展示：列全来源及中间合并关系与实际受理范围。"""
+        return evidence_domain.build_publish_lineage(entry_id)
+
+    def list_investigations(self, entry_id: int) -> dict[str, Any]:
+        """列出本批次的全部排查单（含范围冲突提示）。"""
+        return evidence_domain.list_investigations(entry_id)
+
+    def get_investigation(self, entry_id: int, order_id: int) -> dict[str, Any]:
+        """查询排查单当时结果；已撤回的边附原因说明。"""
+        return evidence_domain.get_investigation(entry_id, order_id)
+
+    def advance_investigation(self, entry_id: int, order_id: int) -> dict[str, Any]:
+        """推进排查单状态：待执行 → 排查中 → 已完成。"""
+        return evidence_domain.advance_investigation(entry_id, order_id)

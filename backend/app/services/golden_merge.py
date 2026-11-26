@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.services import publish_evidence as evidence_domain
 from app.services.base import BaseModuleService
 from app.store import store
 
@@ -123,3 +124,58 @@ class GoldenMergeService(BaseModuleService):
             "abnormal": False,
         })
         return f"edge-merge-{edge_id}"
+
+    def claim_investigation_from_evidence(
+        self,
+        entry_id: int,
+        publish_id: int | None = None,
+        operator: str = "调查员",
+    ) -> dict[str, Any]:
+        """从证据领用的排查操作：把本任务的来源登记与读取结果关联到新排查单。
+
+        领用时写入证据版和实际范围；不指定发布批次时，对本任务参与过的
+        每个发布批次分别领用（每个批次一张排查单，证据版各自独立）。
+        """
+        entry = store.find(self.MODULE, entry_id)
+        if entry is None:
+            return {"ok": False, "message": f"合并任务 {entry_id} 不存在或已归档"}
+        if entry.get("status") != "已合并":
+            return {"ok": False, "message": "合并任务未合并完成，不能领用排查"}
+        # 现有的读取结果：合并复核队列里本候选组的结论
+        reviews = self.consume_review_results(entry_id)
+        # 现有的来源登记：源系统登记模块中已接入的系统
+        registered = {str(r.get("系统标识", "")) for r in store.rows("source_system")
+                      if r.get("status") == "已接入"}
+        if publish_id is not None:
+            publish_ids = [publish_id]
+        else:
+            publish_ids = sorted({
+                int(r.get("发布批次ID", 0)) for r in store.rows(evidence_domain.EVIDENCE_TABLE)
+                if int(r.get("合并任务ID", 0)) == entry_id
+            })
+        created: list[dict[str, Any]] = []
+        errors: list[str] = []
+        for pid in publish_ids:
+            relation_sources = sorted({
+                str(r.get("来源系统", "")) for r in evidence_domain.evidence_rows(pid)
+                if int(r.get("合并任务ID", 0)) == entry_id
+            })
+            links = {
+                "合并任务": entry.get("合并任务", ""),
+                "候选组": entry.get("候选组", ""),
+                "生还规则": entry.get("生还规则", ""),
+                "来源登记": [s for s in relation_sources if s in registered],
+                "未登记来源": [s for s in relation_sources if s not in registered],
+                "复核结论": [f"{r.get('记录编号', '')}:{r.get('复核结论', '')}" for r in reviews],
+            }
+            result = evidence_domain.create_investigation(
+                pid, operator=operator, merge_task_id=entry_id, links=links)
+            if result.get("ok"):
+                created.append(result["order"])
+            else:
+                errors.append(str(result.get("message", "")))
+        if not created:
+            return {"ok": False, "message": "；".join(errors) or "没有可领用的有效证据关系"}
+        summary = "、".join(f"{o['发布批次']}→{o['单号']}" for o in created)
+        return {"ok": True, "orders": created,
+                "message": f"已从证据领用 {len(created)} 张排查单（{summary}），领用时已写入证据版和实际范围"}

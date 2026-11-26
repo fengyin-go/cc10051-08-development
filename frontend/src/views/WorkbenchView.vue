@@ -60,6 +60,23 @@
             >
               {{ action }}
             </button>
+            <RouterLink
+              v-if="meta.key === 'golden_publish'"
+              class="link"
+              :data-testid="`evidence-${row.id}`"
+              :to="`/golden_publish/${row.id}/evidence`"
+            >
+              发布证据
+            </RouterLink>
+            <button
+              v-if="meta.key === 'golden_merge'"
+              class="link"
+              type="button"
+              :data-testid="`claim-investigation-${row.id}`"
+              @click="claimFromEvidence(row)"
+            >
+              领用排查
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -88,6 +105,7 @@
 
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
+      <span v-if="infoMessage" class="info-text" data-testid="workbench-info">{{ infoMessage }}</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
     </footer>
   </section>
@@ -97,6 +115,7 @@
 import { computed, onMounted, ref } from 'vue'
 
 import {
+  claimMergeInvestigation,
   createEntry,
   downloadEntries,
   listEntries,
@@ -110,6 +129,7 @@ const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
+const infoMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
@@ -167,12 +187,25 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  infoMessage.value = ''
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
     if (!result.ok) throw new Error(result.message)
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+  }
+}
+
+async function claimFromEvidence(row: EntryRow) {
+  errorMessage.value = ''
+  infoMessage.value = ''
+  try {
+    const result = await claimMergeInvestigation(Number(row.id), {})
+    if (!result.ok) throw new Error(result.message)
+    infoMessage.value = result.message
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '领用排查失败'
   }
 }
 

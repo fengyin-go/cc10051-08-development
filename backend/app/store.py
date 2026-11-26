@@ -6,7 +6,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.seed import SEED_ROWS
+from app.seed import INTERNAL_SEED_ROWS, SEED_ROWS
+
+# 内部表：发布证据、排查单等治理扩展数据，不作为业务模块出现在概览与通用路由里。
+INTERNAL_TABLES = frozenset(INTERNAL_SEED_ROWS)
 
 
 class Store:
@@ -14,9 +17,11 @@ class Store:
         self._tables: dict[str, list[dict[str, Any]]] = {
             name: [dict(row) for row in rows] for name, rows in SEED_ROWS.items()
         }
+        for name, rows in INTERNAL_SEED_ROWS.items():
+            self._tables[name] = [dict(row) for row in rows]
 
     def module_names(self) -> list[str]:
-        return sorted(self._tables)
+        return sorted(name for name in self._tables if name not in INTERNAL_TABLES)
 
     def rows(self, module: str) -> list[dict[str, Any]]:
         return self._tables.setdefault(module, [])

@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.services import publish_evidence as evidence_domain
 from app.services.base import BaseModuleService
 from app.store import store
 
@@ -106,3 +107,11 @@ class LineageGraphService(BaseModuleService):
             "pending_verify": sum(1 for r in rows if r.get("status") == "待核验"),
             "stale": sum(1 for r in rows if r.get("status") == "失效"),
         }
+
+    def build_publish_evidence_order(self, publish_id: int) -> dict[str, Any]:
+        """按发布范围形成血缘证据单：列全来源及中间合并关系与实际受理范围。
+
+        已受理只统计排查单真正领用的关系；迟到的补证在未领用前
+        只算「待领用」，不能算成已排查。
+        """
+        return evidence_domain.build_publish_lineage(publish_id)
